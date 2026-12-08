@@ -97,3 +97,31 @@ dialog:has(.file-import){width:min(680px,calc(100vw - 22px))}
 .paint-control.unfilled{position:relative}
 .paint-control.unfilled::after{content:"";position:absolute;bottom:5px;left:6px;width:28px;height:14px;border:1px solid #829287;border-radius:2px;background:linear-gradient(150deg,white 45%,#a34d42 47%,#a34d42 53%,white 55%);pointer-events:none}
 #context .paint-control select[aria-label="Fill mode"]{max-width:115px}
+
+/* Full-screen editing keeps the stage fixed beneath both pop-out menus. */
+#screen-grid{display:none}
+#editor[data-screen-panel] #surface{background-color:#fcfcf9;background-image:none}
+#editor[data-screen-panel].screen-grid #surface{background-image:radial-gradient(#b9c5b8 1px,transparent 1.1px)}
+#editor[data-screen-panel] #empty-hint,#editor[data-screen-panel] #enter-screen{display:none}
+#editor[data-screen-panel] #board-header{position:absolute;inset:0 0 auto;min-height:calc(63px + env(safe-area-inset-top));padding-top:calc(5px + env(safe-area-inset-top));padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+#editor[data-screen-panel]:not([data-screen-panel="board"]) #board-header,
+#editor[data-screen-panel]:not([data-screen-panel="tools"]) :is(#toolbox,#context,#view-controls){display:none}
+#editor[data-screen-panel] #screen-grid{display:grid}
+#screen-grid[aria-pressed=true]{background:#d8ecdf;color:#194e36}
+#screen-grid svg{stroke-width:3.5}
+#screen-tray{position:absolute;z-index:3;display:flex;align-items:center;gap:2px;left:50%;bottom:calc(9px + env(safe-area-inset-bottom));transform:translateX(-50%);border:1px solid #bccbbe;border-radius:12px;padding:2px;background:#fffffc;box-shadow:0 2px 8px #24432c14;color:#365545}
+#screen-tray button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:42px;min-width:42px;padding:0 10px;border-radius:9px;font-size:13px;font-weight:600}
+#screen-tray svg{width:17px;height:17px}
+#screen-tray button:hover{background:#edf2eb}
+#screen-tray button[aria-expanded=true]{background:#24543f;color:#fff}
+#screen-tray [data-action=exit-screen]{border-left:1px solid #d7dfd5;border-radius:0 8px 8px 0}
+@media(min-width:681px){
+  #editor[data-screen-panel] :is(#toolbox,#context){top:calc(14px + env(safe-area-inset-top))}
+  #editor[data-screen-panel] #toolbox{max-height:calc(100% - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom))}
+}
+@media(max-width:680px){
+  #editor[data-screen-panel] #board-header{min-height:calc(56px + env(safe-area-inset-top));padding:calc(3px + env(safe-area-inset-top)) max(5px,env(safe-area-inset-right)) 3px max(5px,env(safe-area-inset-left))}
+  #editor[data-screen-panel] #toolbox{bottom:calc(64px + env(safe-area-inset-bottom));left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right))}
+  #editor[data-screen-panel] #view-controls{bottom:calc(119px + env(safe-area-inset-bottom));right:max(9px,env(safe-area-inset-right))}
+  #editor[data-screen-panel] #context{top:calc(7px + env(safe-area-inset-top));left:max(8px,env(safe-area-inset-left));max-width:calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))}
+}

@@ -1,6 +1,6 @@
 # Chalkline
 
-**Green Shoe Garage · Whiteboard studio · v1.9.0**
+**Green Shoe Garage · Whiteboard studio · v1.10.0**
 
 Chalkline is a self-hosted, touch-friendly whiteboard for sketching together at a workbench, a classroom display or a meeting table. Start with an empty board, bring in a drawing, mark it up and share it with the people in the room. The Workbench lamp sample is an editable prototype review.
 
@@ -83,6 +83,7 @@ To exercise Docker on an installation with Compose, run `python3 tests/compose_s
 | S / W / B | Open shape library / draw a wire / edit bendpoints |
 | N / T / R / A / E | Sticky note / text / rectangle / arrow / eraser |
 | F | Fit the whole board |
+| Shift + F | Enter or exit full-screen editing |
 | Hold Space and drag | Pan |
 | Arrow keys / Shift + arrow keys | Move a selection by 1 / 10 board units |
 | Delete / Backspace | Remove selected object |
@@ -91,6 +92,14 @@ To exercise Docker on an installation with Compose, run `python3 tests/compose_s
 | Escape | Leave presentation or return to Select |
 
 On narrow screens the tool strip scrolls horizontally. The **Browse objects** menu gives keyboard access to board contents, including off-screen objects.
+
+## Full-screen whiteboard
+
+Choose **Full screen** beside **Fit board**, or press **Shift + F**. The canvas opens with a plain background and a small tray at its lower edge. You can keep drawing with the current tool. Opening or closing a menu preserves your zoom and canvas position.
+
+- **Tools** opens the drawing palette, tool settings and zoom controls. Use **Dot grid** beside Fit to show alignment dots. Chalkline remembers the full-screen grid setting on this device.
+- **Board** opens the title, save status, layers, sharing and board actions. Tap the open tab again to tuck the menu away.
+- Use the **Exit full screen** icon in the tray or press **Shift + F** to return to the editor. Browsers that restrict native full screen expand the canvas inside the tab. View-only links keep their viewing permissions.
 
 ## Pen and shape appearance
 
@@ -229,4 +238,4 @@ The web interface, drawing tools and host are packaged with their source. Mozill
 Product reference: [Vibe Canvas](https://vibe.us/canvas/).
 
 
-The optional browser regression suite exercises mixed symbol/wire selection, bends, branching, shared filtering and touch. With Playwright for Python and Chromium installed, run `python3 tests/browser_editing.py`. Run `python3 tests/browser_paint.py` for pen, fill, shared viewing, mobile editing and export coverage. Run `python3 tests/browser_wiring.py` for two-click and touch wiring, rotated terminals, cancellation, branching and undo. Run `python3 tests/browser_bendpoints.py` for direct bend editing and routing a wire through several corners. Set `CHROME_BIN` to use a system Chromium executable.
+The optional browser regression suite exercises mixed symbol/wire selection, bends, branching, shared filtering and touch. With Playwright for Python and Chromium installed, run `python3 tests/browser_editing.py`. Run `python3 tests/browser_paint.py` for pen, fill, shared viewing, mobile editing and export coverage. Run `python3 tests/browser_wiring.py` for two-click and touch wiring, rotated terminals, cancellation, branching and undo. Run `python3 tests/browser_bendpoints.py` for direct bend editing and routing a wire through several corners. Run `python3 tests/browser_fullscreen.py` for the full-screen editor, its collapsible controls and touch layout. Set `CHROME_BIN` to use a system Chromium executable.

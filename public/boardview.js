@@ -129,6 +129,12 @@ function camera(){
 export function zoom(factor,at={x:stage.clientWidth/2,y:stage.clientHeight/2}) {
   const p=worldAt(at);cam.k=clamp(cam.k*factor,.04,8);cam.x=at.x-p.x*cam.k;cam.y=at.y-p.y*cam.k;camera();
 }
+export function preserveCanvasPosition(previous){
+  const now=stage.getBoundingClientRect(),dx=previous.left-now.left,dy=previous.top-now.top;
+  cam.x+=dx;cam.y+=dy;
+  if(wireCursor)wireCursor={x:wireCursor.x+dx,y:wireCursor.y+dy};
+  camera();
+}
 export function frame(b,pad=40){
   const w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
   cam.k=clamp(Math.min((w-2*pad)/b.w,(h-2*pad)/b.h),.04,8);

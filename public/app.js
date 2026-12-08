@@ -11,6 +11,7 @@ import {copies,detach,indexItems,linkedChanges} from './diagram.js';
 import {icon,mark,lampArt,svg} from './art.js';
 import * as S from './store.js';
 import * as V from './boardview.js';
+import * as Screen from './fullscreen.js';
 import {board,template,templates,obj,newId,picture,boardPicture,ink,butter,peach,mint,lilac,bounds} from './model.js';
 import {importFile,output,readImage,readPDF,readPage} from './files.js';
 import {$,el,button,dialog,close,field,form,actions,run,toast,showError} from './dialog.js';
@@ -124,7 +125,7 @@ function setCurrent(b,reset=false){
   layerIndicator();V.setBoard(b,reset);renderLayerPanel?.();if(reset){undoStack=[];redoStack=[];networkError='';remoteFocus=null;setTool(readonly()?'hand':'stroke');}updateStatus();toolbar();
 }
 async function route(){
-  const version=++routeVersion;close();if(mode)exitPresent();V.cancelWire();current=null;networkError='';posting=0;
+  const version=++routeVersion;close();if(mode)exitPresent();Screen.leave(false);V.cancelWire();current=null;networkError='';posting=0;
   const q=new URLSearchParams(location.hash.slice(1));let b;
   try{
     if(q.has('room')){
@@ -536,6 +537,7 @@ function layerPanel(){
 function boardMenu(){
   const c=dialog('Board actions');
   const arr=[['Export editable board','down',()=>exportCurrent('json')],['Export PNG image','image',()=>exportCurrent('png')],['Export SVG drawing','down',()=>exportCurrent('svg')],['Print or save PDF','print',()=>exportCurrent('print')],['Browse objects','boards',objectList]];
+  arr.unshift([Screen.isFullscreen()?'Exit full screen':'Full screen','fullscreen',()=>{close();return Screen.isFullscreen()?Screen.leave():Screen.enter();}]);
   if(!readonly())arr.unshift(['Shape library','symbol',openShapes]);
   if(!readonly())arr.push(['Rename board','edit',rename]);
   arr.push(['Make a local copy','copy',()=>create(board(current.title.slice(0,173)+' (copy)',structuredClone(current.items),structuredClone(layersOf(current))))],['Help and shortcuts','help',help],['Remove from this device','bin',removeBoard,'danger']);
@@ -552,7 +554,7 @@ function removeBoard(){
 }
 function help(){
   const c=dialog('Using Chalkline');plain(c,'Create a blank board or open a template. Boards save automatically in this browser. Share publishes a board to your Chalkline host.');
-  const ul=el('ul','help-list');for(const s of ['Choose Pen to set thickness and ink opacity. Select existing strokes to adjust them together.','Choose a shape’s line color, fill color and fill opacity in its toolbar. Choose No fill for an outline.','Toggle Smart shapes beside the pen width to straighten lines and tidy rectangles and ellipses.','Select an object to move it. Drag its lower-right handle to resize. Double-click text to edit it.','Shift-, Ctrl- or Cmd-click to toggle objects. On touch, turn on Select multiple and tap. Drag empty space across symbols and wires to box-select. Group or lock the selection from its toolbar.','Press S for the shape library. Pick a shape, then tap the canvas. Press W, click or tap the first terminal, then the destination. Escape or Cancel wire clears the preview. You can also drag between terminals.','Open Layers to protect a reference drawing, add a markup layer, and toggle a layer during review.','Press B for Bendpoint. Tap a segment to insert a bend or drag a dot to move it. During wiring choose Add bends, tap the corners, then tap the destination terminal. Drag a solid bend to move it. Double-click a bend to remove it. Release a new wire on an existing wire to form a junction.','Use Arrow between the sides of two objects to attach it. Its ends follow when either object moves.','Pinch to zoom. Use Pan or hold Space and drag. F fits the whole board.','V selects, P draws, N places a note and T places text. Arrow keys nudge a selection. Delete removes it.','Undo with Ctrl/Cmd+Z. Redo with Ctrl/Cmd+Shift+Z. Escape leaves presentation.','Use Board actions to export a backup, PNG or SVG. Browse objects gives keyboard access to each object.'])ul.append(el('li','',s));c.append(ul,el('p','dialog-text','Chalkline v1.9.0 · Green Shoe Garage'));
+  const ul=el('ul','help-list');for(const s of ['Choose Pen to set thickness and ink opacity. Select existing strokes to adjust them together.','Choose a shape’s line color, fill color and fill opacity in its toolbar. Choose No fill for an outline.','Toggle Smart shapes beside the pen width to straighten lines and tidy rectangles and ellipses.','Select an object to move it. Drag its lower-right handle to resize. Double-click text to edit it.','Shift-, Ctrl- or Cmd-click to toggle objects. On touch, turn on Select multiple and tap. Drag empty space across symbols and wires to box-select. Group or lock the selection from its toolbar.','Press S for the shape library. Pick a shape, then tap the canvas. Press W, click or tap the first terminal, then the destination. Escape or Cancel wire clears the preview. You can also drag between terminals.','Open Layers to protect a reference drawing, add a markup layer, and toggle a layer during review.','Press B for Bendpoint. Tap a segment to insert a bend or drag a dot to move it. During wiring choose Add bends, tap the corners, then tap the destination terminal. Drag a solid bend to move it. Double-click a bend to remove it. Release a new wire on an existing wire to form a junction.','Use Arrow between the sides of two objects to attach it. Its ends follow when either object moves.','Shift+F opens full-screen editing. Tools opens the drawing palette and dot grid. Board opens board actions. Tap the same tab to tuck its controls away.','Pinch to zoom. Use Pan or hold Space and drag. F fits the whole board.','V selects, P draws, N places a note and T places text. Arrow keys nudge a selection. Delete removes it.','Undo with Ctrl/Cmd+Z. Redo with Ctrl/Cmd+Shift+Z. Escape leaves presentation.','Use Board actions to export a backup, PNG or SVG. Browse objects gives keyboard access to each object.'])ul.append(el('li','',s));c.append(ul,el('p','dialog-text','Chalkline v1.10.0 · Green Shoe Garage'));
 }
 function shareLinks(c,info){
   const r=current.room;plain(c,'Anyone with a link receives its listed access. Keep edit links with your collaborators.');
@@ -580,7 +582,7 @@ async function sharing(){
   const b=button('Create share links','share',async()=>{b.disabled=true;try{const updated=await S.publish(current,key?.value);setCurrent(updated);await sharing();tick();}finally{b.disabled=false;}},'primary');c.append(b);
 }
 function beginPresent(p){
-  close();mode=p;focusIndex=-1;document.body.classList.add('presentation');V.present(true);$('#pres-controls').hidden=false;
+  close();Screen.leave(false);mode=p;focusIndex=-1;document.body.classList.add('presentation');V.present(true);$('#pres-controls').hidden=false;
   $('#pres-label').textContent=p==='follow'?'Waiting for presenter':p==='host'?'Presenting live':'Presentation';
   $('#pres-prev').hidden=$('#pres-next').hidden=p==='follow'||!visibleItems(current).length;
   if(p==='follow'&&remoteFocus)V.frame(remoteFocus,0);else V.fit();tick();
@@ -598,6 +600,11 @@ function advance(by){const objs=visibleItems(current);if(!objs.length)return;foc
 for(const [id,dir,sym] of [['pres-prev',-1,'back'],['pres-next',1,'next']]){const b=button(dir===1?'Next object':'Previous object',sym,()=>advance(dir),'',true);b.id=id;$('#pres-controls').insertBefore(b,$('[data-action="exitpresent"]'));}
 async function action(a){
   switch(a){
+    case 'fullscreen':return Screen.enter();
+    case 'exit-screen':return Screen.leave();
+    case 'screen-tools':return Screen.togglePanel('tools');
+    case 'screen-board':return Screen.togglePanel('board');
+    case 'screen-grid':return Screen.toggleGrid();
     case 'layers':return layerPanel();
     case 'input':return inputSettings();
     case 'new':return create(board());
@@ -638,7 +645,11 @@ window.addEventListener('keydown',e=>{
   if(!current||$dialog.open||e.target.matches('input,textarea,select')||e.altKey)return;
   if(mode){if(e.key==='Escape'){exitPresent();return;}if(mode!=='follow'&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();advance(e.key==='ArrowRight'?1:-1);}return;}
   const cmd=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
+  if(!cmd&&e.shiftKey&&k==='f'){
+    e.preventDefault();if(!e.repeat){if(Screen.isFullscreen())Screen.leave();else Screen.enter();}return;
+  }
   if(k==='escape'&&V.cancelWire()){e.preventDefault();return;}
+  if(k==='escape'&&Screen.isFullscreen()){e.preventDefault();Screen.leave();return;}
   if(cmd&&k==='z'){e.preventDefault();run(()=>historyStep(e.shiftKey));return;}
   if(cmd&&k==='g'&&!readonly()&&tool==='select'){
     const items=V.selection();if(items.length>1&&!items.some(o=>o.locked)&&items.every(o=>e.shiftKey||layerOf(o)===layerOf(items[0]))){e.preventDefault();run(()=>groupSelection(items,e.shiftKey));}return;

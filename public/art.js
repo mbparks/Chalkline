@@ -5,6 +5,9 @@ export function svg(tag, attrs = {}) {
   return el;
 }
 const paths = {
+  fullscreen:'M3 9V3h6m6 0h6v6M3 15v6h6m6 0h6v-6',
+  exitfullscreen:'M9 3v6H3m12-6v6h6M3 15h6v6m6 0v-6h6',
+  grid:'M5 5h.15M12 5h.15M19 5h.15M5 12h.15M12 12h.15M19 12h.15M5 19h.15M12 19h.15M19 19h.15',
   symbol:'M3 3h8v8H3zM17 3l5 5-5 5-5-5zM13 18a5 5 0 1 1-10 0 5 5 0 0 1 10 0z',
   wire:'M4 7h7v10h9M4 7a2 2 0 1 0-4 0 2 2 0 0 0 4 0zM23 17a2 2 0 1 0-4 0 2 2 0 0 0 4 0z',
   bendpoint:'M2 19 9.5 7.5M14.5 7.5 22 17M9.5 3h5v5h-5z',
