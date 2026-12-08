@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f8f8f3"><meta name="referrer" content="no-referrer"><link rel="icon" href="mark.svg"><link rel="stylesheet" href="style.css"><title>Chalkline · Whiteboard studio</title></head>
+<body>
+<main id="home">
+<header class="top"><div class="wrap nav"><div class="brand"><span data-mark></span>Chalkline</div><span class="rule"></span><span class="brand-sub">Whiteboard studio</span><button class="flat help" data-action="help" aria-label="Help" title="Help" data-icon="help"></button></div></header>
+<div class="wrap home-body">
+<div class="mast"><div><div class="eyebrow"><span class="dash"></span> GREEN SHOE GARAGE</div><h1>Board room<span>.</span></h1></div><button class="primary" data-action="new" data-icon="plus">New board</button></div>
+<div class="hero"><div class="hero-copy"><div class="eyebrow"><span class="pip"></span> SAMPLE BOARD</div><h2>Workbench lamp</h2><p>Explore a prototype review with an annotated sketch and movable design notes.</p><button class="light" data-action="example" data-after="next">Open sample</button></div><div class="hero-art" id="hero-art" aria-hidden="true"></div></div>
+<section><div class="section-head"><h2>Start from a template</h2></div><div id="templates" class="template-grid"></div></section>
+<section><div class="section-head"><h2>Your boards <span class="count" id="count">0</span></h2><button class="quiet" data-action="import" data-icon="up">Import board</button></div><div id="library" class="library" aria-live="polite"></div></section>
+<footer><span>Chalkline <b>v1.8.0</b></span><span>Green Shoe Garage</span></footer></div></main>
+<main id="editor" hidden>
+<header class="ed-head"><button class="flat" data-action="home" data-icon="boards" title="Board room" aria-label="Board room"></button><span class="rule"></span><div class="title-block"><button id="board-title" title="Rename board"></button><div id="save-status" role="status"></div></div><div class="spacer"></div><button class="quiet layers-button" data-action="layers" data-icon="layers" aria-label="Layers" title="Layers"><span>Layers</span></button><button class="flat" data-action="input" data-icon="hand" aria-label="Pen and touch" title="Pen and touch"></button><button class="quiet present-button" data-action="present" data-icon="present"><span>Present</span></button><button class="primary share-button" data-action="share" data-icon="share"><span>Share</span></button><button class="flat" data-action="menu" data-icon="more" aria-label="Board actions" title="Board actions"></button></header>
+<div id="surface"><svg id="stage" xmlns="http://www.w3.org/2000/svg" aria-label="Whiteboard canvas" role="application" tabindex="0"><g id="world"><g id="objects"></g><g id="overlays"></g></g></svg>
+<div id="empty-hint"><strong>A clean slate.</strong><span>Draw a line or add your first sticky note.</span></div>
+<div id="toolbox" class="float"></div>
+<div class="float zoom"><button data-action="zoomout" data-icon="minus" aria-label="Zoom out"></button><span id="zoom-val">100%</span><button data-action="zoomin" data-icon="plus" aria-label="Zoom in"></button><button data-action="fit" data-icon="fit" title="Fit board" aria-label="Fit board"></button></div>
+<div id="context" class="float" hidden></div><div id="pres-controls" class="float" hidden><span id="pres-label">Presentation</span><button data-action="exitpresent" aria-label="Exit presentation" data-icon="close"></button></div>
+</div></main>
+<dialog id="dialog"><div id="dialog-body"></div></dialog><div id="toast" role="status" hidden></div>
+<input hidden type="file" id="open-file" accept=".json,application/json"><input hidden type="file" id="media-file" accept="image/png,image/jpeg,image/webp,application/pdf,.pdf">
+<script type="module" src="app.js"></script></body></html>
+

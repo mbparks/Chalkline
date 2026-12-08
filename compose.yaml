@@ -1,0 +1,20 @@
+services:
+  chalkline:
+    build: .
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${PORT:-8765}:8765"
+    environment:
+      PUBLIC_URL: "${PUBLIC_URL:-}"
+      CREATE_KEY: "${CREATE_KEY:-}"
+    volumes:
+      - boards:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8765/api/status', timeout=3).close()"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  boards:
+
