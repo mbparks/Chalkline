@@ -21,6 +21,7 @@ let activeLayer=baseId;
 let renderLayerPanel=null;
 const activeWritable=()=>current && writableLayer(current,activeLayer);
 function chooseLayer(id) {
+  if(id!==activeLayer)V.cancelWire();
   activeLayer=id;
   try { sessionStorage.setItem('chalkline-layer-'+current.id,id); } catch {}
   layerIndicator();
@@ -78,7 +79,7 @@ function saveToolStyle(kind,patch){
   try{localStorage.setItem('chalkline-paint-v1',JSON.stringify(defaults));}catch{}
   syncBrush();context();
 }
-const labels={symbol:'Shape library',wire:'Wire',select:'Select',hand:'Pan',stroke:'Pen',marker:'Highlighter',note:'Sticky note',text:'Text',rect:'Rectangle',ellipse:'Ellipse',arrow:'Arrow',erase:'Eraser',image:'Insert image or PDF'};
+const labels={symbol:'Shape library',wire:'Wire',bendpoint:'Bendpoint',select:'Select',hand:'Pan',stroke:'Pen',marker:'Highlighter',note:'Sticky note',text:'Text',rect:'Rectangle',ellipse:'Ellipse',arrow:'Arrow',erase:'Eraser',image:'Insert image or PDF'};
 const tools=Object.keys(labels);
 const $dialog=$('#dialog');
 const readonly=()=>current?.room?.role==='view';
@@ -123,7 +124,7 @@ function setCurrent(b,reset=false){
   layerIndicator();V.setBoard(b,reset);renderLayerPanel?.();if(reset){undoStack=[];redoStack=[];networkError='';remoteFocus=null;setTool(readonly()?'hand':'stroke');}updateStatus();toolbar();
 }
 async function route(){
-  const version=++routeVersion;close();if(mode)exitPresent();current=null;networkError='';posting=0;
+  const version=++routeVersion;close();if(mode)exitPresent();V.cancelWire();current=null;networkError='';posting=0;
   const q=new URLSearchParams(location.hash.slice(1));let b;
   try{
     if(q.has('room')){
@@ -194,6 +195,7 @@ function toolbar(){
       setTool(name);
     };
     const b=button(labels[name],name,choose,'',true);
+    if(name==='bendpoint'){b.title='Bendpoint (B)';b.setAttribute('aria-keyshortcuts','B');}
     b.dataset.tool=name;b.classList.toggle('active',name===tool);b.setAttribute('aria-pressed',String(name===tool));box.append(b);
   }
 }
@@ -204,7 +206,7 @@ function setTool(t){
 let contextKey='';
 function context(o=V.currentSelection()){
   const items=V.selection();
-  const key=JSON.stringify([current?.id,readonly(),mode,tool,pendingSymbol?.id,colors[tool],defaults[tool],smart,V.multipleMode(),!!posting,items]);
+  const key=JSON.stringify([current?.id,readonly(),mode,tool,pendingSymbol?.id,colors[tool],defaults[tool],smart,V.multipleMode(),V.wirePending(),V.removeBendMode(),!!posting,items]);
   if(key===contextKey)return;
   contextKey=key;buildContext(o,items);
   if(posting)for(const control of $('#context').querySelectorAll('button,select,input'))control.disabled=true;
@@ -231,6 +233,21 @@ function addPaintControls(box,items,toolTarget){
 }
 function buildContext(o,items){
   const box=$('#context');box.replaceChildren();box.hidden=true;if(readonly()||mode)return;
+  if(V.wirePending()){
+    box.hidden=false;
+    const routing=tool==='bendpoint';
+    box.append(el('span','placement-name',routing?'Tap each corner, then the destination pin or wire.':'Choose the wire endpoint'),
+      routing?button('Finish at next click','check',()=>setTool('wire')):button('Add bends','bendpoint',()=>setTool('bendpoint')),
+      button('Cancel wire','close',V.cancelWire));
+    return;
+  }
+  if(tool==='bendpoint'){
+    box.hidden=false;
+    const remove=V.removeBendMode(),toggle=button('Remove bends','minus',V.toggleBendRemoval);
+    toggle.classList.toggle('active',remove);toggle.setAttribute('aria-pressed',String(remove));
+    box.append(el('span','placement-name',remove?'Tap a bend to remove it.':'Tap a line to add a bend. Drag to move it.'),toggle);
+    return;
+  }
   if(tool==='symbol'&&pendingSymbol&&!items.length){
     box.hidden=false;
     box.append(el('span','placement-name',pendingSymbol.name),button('Place at center',null,()=>placeSymbol(V.center())),button('Cancel placement','close',()=>setTool('select'),'',true));
@@ -447,7 +464,7 @@ V.configure({
   addConnected:(item,extras,old,previous)=>run(()=>commit(mutations([...extras,previous?item:{...item,layerId:activeLayer}]),[...mutations(old),...extras.filter(e=>!old.some(o=>o.id===e.id)).map(e=>({key:e.id,value:null})),{key:item.id,value:previous||null}])),
   add:item=>run(()=>addObject(item)),
   commit:(changes,expected)=>run(()=>commit(changes,expected)),
-  canDraw:activeWritable,text:textDialog,select:context,hint:toast
+  canDraw:activeWritable,text:textDialog,select:context,wireState:context,hint:toast
 });
 function layerPanel(){
   const panel=dialog('Layers');
@@ -535,7 +552,7 @@ function removeBoard(){
 }
 function help(){
   const c=dialog('Using Chalkline');plain(c,'Create a blank board or open a template. Boards save automatically in this browser. Share publishes a board to your Chalkline host.');
-  const ul=el('ul','help-list');for(const s of ['Choose Pen to set thickness and ink opacity. Select existing strokes to adjust them together.','Choose a shape’s line color, fill color and fill opacity in its toolbar. Choose No fill for an outline.','Toggle Smart shapes beside the pen width to straighten lines and tidy rectangles and ellipses.','Select an object to move it. Drag its lower-right handle to resize. Double-click text to edit it.','Shift-, Ctrl- or Cmd-click to toggle objects. On touch, turn on Select multiple and tap. Drag empty space across symbols and wires to box-select. Group or lock the selection from its toolbar.','Press S for the shape library. Pick a shape, then tap the canvas. W draws a plain wire between terminals.','Open Layers to protect a reference drawing, add a markup layer, and toggle a layer during review.','Select a wire and drag its hollow midpoint to add a bend. Drag a solid bend to move it. Double-click a bend to remove it. Release a new wire on an existing wire to form a junction.','Use Arrow between the sides of two objects to attach it. Its ends follow when either object moves.','Pinch to zoom. Use Pan or hold Space and drag. F fits the whole board.','V selects, P draws, N places a note and T places text. Arrow keys nudge a selection. Delete removes it.','Undo with Ctrl/Cmd+Z. Redo with Ctrl/Cmd+Shift+Z. Escape leaves presentation.','Use Board actions to export a backup, PNG or SVG. Browse objects gives keyboard access to each object.'])ul.append(el('li','',s));c.append(ul,el('p','dialog-text','Chalkline v1.8.0 · Green Shoe Garage'));
+  const ul=el('ul','help-list');for(const s of ['Choose Pen to set thickness and ink opacity. Select existing strokes to adjust them together.','Choose a shape’s line color, fill color and fill opacity in its toolbar. Choose No fill for an outline.','Toggle Smart shapes beside the pen width to straighten lines and tidy rectangles and ellipses.','Select an object to move it. Drag its lower-right handle to resize. Double-click text to edit it.','Shift-, Ctrl- or Cmd-click to toggle objects. On touch, turn on Select multiple and tap. Drag empty space across symbols and wires to box-select. Group or lock the selection from its toolbar.','Press S for the shape library. Pick a shape, then tap the canvas. Press W, click or tap the first terminal, then the destination. Escape or Cancel wire clears the preview. You can also drag between terminals.','Open Layers to protect a reference drawing, add a markup layer, and toggle a layer during review.','Press B for Bendpoint. Tap a segment to insert a bend or drag a dot to move it. During wiring choose Add bends, tap the corners, then tap the destination terminal. Drag a solid bend to move it. Double-click a bend to remove it. Release a new wire on an existing wire to form a junction.','Use Arrow between the sides of two objects to attach it. Its ends follow when either object moves.','Pinch to zoom. Use Pan or hold Space and drag. F fits the whole board.','V selects, P draws, N places a note and T places text. Arrow keys nudge a selection. Delete removes it.','Undo with Ctrl/Cmd+Z. Redo with Ctrl/Cmd+Shift+Z. Escape leaves presentation.','Use Board actions to export a backup, PNG or SVG. Browse objects gives keyboard access to each object.'])ul.append(el('li','',s));c.append(ul,el('p','dialog-text','Chalkline v1.9.0 · Green Shoe Garage'));
 }
 function shareLinks(c,info){
   const r=current.room;plain(c,'Anyone with a link receives its listed access. Keep edit links with your collaborators.');
@@ -621,6 +638,7 @@ window.addEventListener('keydown',e=>{
   if(!current||$dialog.open||e.target.matches('input,textarea,select')||e.altKey)return;
   if(mode){if(e.key==='Escape'){exitPresent();return;}if(mode!=='follow'&&['ArrowRight','ArrowLeft'].includes(e.key)){e.preventDefault();advance(e.key==='ArrowRight'?1:-1);}return;}
   const cmd=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
+  if(k==='escape'&&V.cancelWire()){e.preventDefault();return;}
   if(cmd&&k==='z'){e.preventDefault();run(()=>historyStep(e.shiftKey));return;}
   if(cmd&&k==='g'&&!readonly()&&tool==='select'){
     const items=V.selection();if(items.length>1&&!items.some(o=>o.locked)&&items.every(o=>e.shiftKey||layerOf(o)===layerOf(items[0]))){e.preventDefault();run(()=>groupSelection(items,e.shiftKey));}return;
@@ -641,7 +659,7 @@ window.addEventListener('keydown',e=>{
   if(k==='enter'&&e.target===$('#stage')&&tool==='symbol'&&pendingSymbol){e.preventDefault();run(()=>placeSymbol(V.center()));return;}
   if(editable&&o?.kind==='symbol'&&k==='enter'&&e.target===$('#stage')){editSymbol(o);return;}
   if(editable&&o&&k==='enter'&&['text','note'].includes(o.kind)&&e.target===$('#stage')){textDialog(o.kind,o,o);return;}
-  const name={w:'wire',v:'select',h:'hand',p:'stroke',n:'note',t:'text',r:'rect',a:'arrow',e:'erase',escape:'select'}[k];if(name)setTool(name);
+  const name={w:'wire',b:'bendpoint',v:'select',h:'hand',p:'stroke',n:'note',t:'text',r:'rect',a:'arrow',e:'erase',escape:'select'}[k];if(name)setTool(name);
 });
 window.addEventListener('keyup',e=>{if(e.code==='Space')V.setSpace(false);});window.addEventListener('blur',()=>V.setSpace(false));
 async function start(){

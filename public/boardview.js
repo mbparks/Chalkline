@@ -11,6 +11,10 @@ import {bounds,fromPoints,itemNode,obj,newId} from './model.js';
 const stage=document.querySelector('#stage'),world=document.querySelector('#world'),layer=document.querySelector('#objects'),overlay=document.querySelector('#overlays');
 const portHints=svg('g',{'pointer-events':'none','aria-hidden':'true'});
 world.insertBefore(portHints,overlay);
+const wirePreview=svg('g',{id:'wire-preview','pointer-events':'none','aria-hidden':'true'});
+world.insertBefore(wirePreview,overlay);
+let pendingWire=null,wireCursor=null;
+let removingBends=false;
 const surface=document.querySelector('#surface'),zoomLabel=document.querySelector('#zoom-val');
 let cam={x:0,y:0,k:1},data,selected=new Set(),tool='stroke',gesture=null,active=new Map(),pinch=null,space=false,readOnly=false;
 let penOnly=false,lastPen=-Infinity;
@@ -39,7 +43,7 @@ function selectTarget(id,add){
 export function configure(cb){callbacks=cb;}
 export function setStyle(style,shapes){brush=style;shapeStyles=shapes;}
 export function setBoard(b,reset=false){
-  if(reset){selected.clear();multiple=false;gesture=null;active.clear();pinch=null;space=false;}
+  if(reset){cancelWire();if(gesture?.type==='bend')cancel();selected.clear();multiple=false;gesture=null;active.clear();pinch=null;space=false;}
   preview=null;data=b;readOnly=b.room?.role==='view';
   byId=indexItems(b.items);
   const visibleRaw=visibleItems(b);
@@ -50,7 +54,10 @@ export function setBoard(b,reset=false){
     const shown=filteredChart(visibleObject(item),visibleRaw);
     return unlocked.has(layerOf(item))?shown:{...shown,locked:true};
   }));
+  const source=pendingWire||gesture?.source;
+  if(source&&(readOnly||!callbacks.canDraw()||source.anchor&&!visible.some(o=>o.id===source.anchor.id&&anchorPoint(o,source.anchor.side))))cancelWire();
   const drawing=gesture&&['stroke','marker','place','rect','ellipse','arrow','wire'].includes(gesture.type);
+  if(gesture?.type==='bend'&&(readOnly||byId.get(gesture.o.id)?.locked))cancel();
   if(gesture?.items?.some(item=>!editableIds.has(item.id)) ||
      (drawing && !callbacks.canDraw()) ||
      (gesture?.type==='erase' && [...gesture.erased.keys()].some(id=>!editableIds.has(id))))cancel();
@@ -84,11 +91,19 @@ function render(){
     prev=entry.node;
   }
   for(const [id,e] of nodeCache)if(!seen.has(id)){e.node.remove();nodeCache.delete(id);}
-  document.querySelector('#empty-hint').hidden=!!data.items.length||readOnly||presentation||!!gesture;
-  decorate();
+  document.querySelector('#empty-hint').hidden=!!data.items.length||readOnly||presentation||!!gesture||!!pendingWire;
+  decorate();drawWirePreview();
 }
 function decorate(){
-  overlay.replaceChildren();if(!selected.size||presentation||readOnly)return;
+  overlay.replaceChildren();if(presentation||readOnly)return;
+  if(tool==='bendpoint'&&!pendingWire){
+    for(const o of visible){
+      if(!bendable(o)||o.points.length<3)continue;
+      for(const p of vertices(o).slice(1,-1))overlay.append(bendDot(p));
+    }
+    return;
+  }
+  if(!selected.size)return;
   const items=selection(),box=selectionBox(items.map(visibleObject)),pad=5/cam.k,size=12/cam.k;
   if(!box)return;
   const locked=items.some(o=>o.locked);
@@ -109,7 +124,7 @@ function camera(){
   world.setAttribute('transform','translate('+cam.x+' '+cam.y+') scale('+cam.k+')');
   surface.style.backgroundSize=Math.max(7,20*cam.k)+'px '+Math.max(7,20*cam.k)+'px';
   surface.style.backgroundPosition=cam.x+'px '+cam.y+'px';
-  zoomLabel.textContent=Math.round(cam.k*100)+'%';decorate();
+  zoomLabel.textContent=Math.round(cam.k*100)+'%';decorate();drawWirePreview();
 }
 export function zoom(factor,at={x:stage.clientWidth/2,y:stage.clientHeight/2}) {
   const p=worldAt(at);cam.k=clamp(cam.k*factor,.04,8);cam.x=at.x-p.x*cam.k;cam.y=at.y-p.y*cam.k;camera();
@@ -124,9 +139,15 @@ export function fit(){
   frame(bounds(visible),Math.min(78,stage.clientWidth*.13,stage.clientHeight*.18));
 }
 export function viewport(){const p=worldAt({x:0,y:0});return {...p,w:stage.clientWidth/cam.k,h:stage.clientHeight/cam.k};}
-export function setTool(t){clearPaintPreview();if(t===tool&&t==='select')return;portHints.replaceChildren();tool=t;selected.clear();multiple=false;decorate();stage.style.cursor=t==='hand'?'grab':t==='select'?'default':'crosshair';}
+export function setTool(t){
+  clearPaintPreview();if(t===tool&&t==='select')return;
+  if(gesture?.type==='bend')cancel();
+  if(t!==tool&&!(pendingWire&&(t==='wire'||t==='bendpoint')))cancelWire();
+  portHints.replaceChildren();tool=t;removingBends=false;selected.clear();multiple=false;decorate();drawWirePreview();
+  stage.style.cursor=t==='hand'?'grab':t==='select'?'default':'crosshair';
+}
 export function select(id){selectTarget(id,false);}
-export function present(on){presentation=on;selected.clear();render();}
+export function present(on){if(on){cancelWire();if(gesture?.type==='bend')cancel();}presentation=on;selected.clear();render();}
 export function setSpace(on){space=on;}
 function segmentDistance(p,a,b){
   const dx=b.x-a.x,dy=b.y-a.y;const t=clamp(((p.x-a.x)*dx+(p.y-a.y)*dy)/(dx*dx+dy*dy||1),0,1);
@@ -159,6 +180,34 @@ function editRoute(o,points,anchors=o.anchors){
   const edited={...o,...routeGeometry(points)};
   if(anchors&&Object.keys(anchors).length)edited.anchors=anchors;else delete edited.anchors;
   return edited;
+}
+const bendable=o=>o.kind==='arrow'&&editableIds.has(o.id)&&!o.locked&&!['dimension','horizontal','vertical'].includes(o.connector);
+function bendDot(p){
+  return svg('circle',{cx:p.x,cy:p.y,r:4.5/cam.k,fill:removingBends?'#b45539':'#218368',stroke:'#fff','stroke-width':1.4/cam.k,'pointer-events':'none'});
+}
+export const removeBendMode=()=>removingBends;
+export function toggleBendRemoval(){
+  removingBends=!removingBends;portHints.replaceChildren();decorate();callbacks.select?.();
+}
+function findBend(p,r){
+  let best,dist=Infinity;
+  for(let j=visible.length-1;j>=0;j--){
+    const o=visible[j];
+    if(!bendable(o)||p.x<o.x-r||p.x>o.x+o.w+r||p.y<o.y-r||p.y>o.y+o.h+r)continue;
+    const cut=nearestSegment(o,p);
+    if(!cut||cut.d>r||cut.d>=dist)continue;
+    const pts=vertices(o);
+    const a=pts[cut.i],b=pts[cut.i+1];
+    const d1=Math.hypot(p.x-a.x,p.y-a.y),d2=Math.hypot(p.x-b.x,p.y-b.y);
+    const i=d1<=d2?cut.i:cut.i+1,onVertex=Math.min(d1,d2)<=r;
+    dist=cut.d;
+    if((onVertex&&(i===0||i===pts.length-1))||(!onVertex&&(removingBends||pts.length>=8192))){
+      best=null;continue;
+    }
+    const point=onVertex?pts[i]:{x:cut.x,y:cut.y};
+    best={o:byId.get(o.id),i:onVertex?i:cut.i+1,point,insert:!onVertex};
+  }
+  return best;
 }
 function routeHandle(o,p,r){
   const pts=vertices(visibleObject(o));
@@ -204,9 +253,78 @@ export const movingItems=()=>laneContents(selection());
 function wireCandidates(exclude){
   return visible.filter(o=>o.id!==exclude&&o.kind==='arrow'&&o.connector==='wire'&&editableIds.has(o.id)&&!o.locked).map(o=>visibleObject(byId.get(o.id)));
 }
+function closestWire(p){
+  let best;
+  for(const wire of wireCandidates()){
+    const cut=nearestSegment(wire,p);
+    if(cut&&cut.d<=9/cam.k&&(!best||cut.d<best.cut.d))best={wire,cut};
+  }
+  return best;
+}
 export function wireNear(p){
-  const hits=wireCandidates().map(o=>[o,nearestSegment(o,p)]).filter(([,cut])=>cut&&cut.d<=9/cam.k);
-  hits.sort((a,b)=>a[1].d-b[1].d);return hits.length?byId.get(hits[0][0].id):null;
+  const hit=closestWire(p);
+  return hit?byId.get(hit.wire.id):null;
+}
+function wireEndpoint(p){
+  const anchor=nearestAnchor(visible,p,14/cam.k);
+  if(anchor)return {point:anchorPoint(byId.get(anchor.id),anchor.side),anchor};
+  const hit=closestWire(p);
+  if(hit){
+    const {x,y}=hit.cut;
+    return {point:{x,y},onWire:true};
+  }
+  return {point:p};
+}
+function wireOrigin(source){
+  return source.anchor?anchorPoint(byId.get(source.anchor.id),source.anchor.side):source.point;
+}
+function drawWirePreview(){
+  wirePreview.replaceChildren();
+  const source=gesture?.source||pendingWire;
+  if(!source||!wireCursor)return;
+  const a=wireOrigin(source),b=wireEndpoint(worldAt(wireCursor));
+  const style={stroke:source.style.color,fill:'none','stroke-width':source.style.weight,'stroke-dasharray':(6/cam.k)+' '+(4/cam.k)};
+  if(source.bends.length){
+    wirePreview.append(svg('polyline',{...style,points:[a,...source.bends,b.point].map(p=>p.x+','+p.y).join(' ')}));
+    for(const p of source.bends)wirePreview.append(bendDot(p));
+  }else wirePreview.append(svg('line',{...style,x1:a.x,y1:a.y,x2:b.point.x,y2:b.point.y}));
+  for(const p of b.anchor?[a,b.point]:[a])wirePreview.append(svg('circle',{cx:p.x,cy:p.y,r:5/cam.k,fill:'#fff',stroke:'#218368','stroke-width':2/cam.k}));
+}
+export const wirePending=()=>!!pendingWire;
+export function cancelWire(){
+  if(!pendingWire&&gesture?.type!=='wire')return false;
+  pendingWire=null;wireCursor=null;
+  if(gesture?.type==='wire')gesture=null;
+  wirePreview.replaceChildren();
+  decorate();
+  if(data)document.querySelector('#empty-hint').hidden=!!data.items.length||readOnly||presentation||!!gesture;
+  callbacks.wireState?.();
+  return true;
+}
+function releaseWire(g,s){
+  const a=wireOrigin(g.source),b=wireEndpoint(worldAt(s));
+  const bends=g.source.bends,last=bends.at(-1)||a;
+  const tap=Math.hypot(s.x-g.screen.x,s.y-g.screen.y)<=(g.pointer==='touch'?8:4);
+  const repeated=Math.hypot(last.x-b.point.x,last.y-b.point.y)<1/cam.k;
+  const finishOnLast=repeated&&bends.length>0&&tool==='wire';
+  const corner=pendingWire&&tool==='bendpoint'&&!b.anchor&&!b.onWire;
+  if((!pendingWire&&tap)||(repeated&&!finishOnLast)||corner){
+    if(corner&&!repeated){
+      if(bends.length<8190)bends.push(b.point);
+      else callbacks.hint('This wire has reached its bendpoint limit. Choose the endpoint to finish.');
+    }
+    pendingWire=g.source;wireCursor=s;gesture=null;
+    drawWirePreview();callbacks.wireState?.();return;
+  }
+  const interior=finishOnLast?bends.slice(0,-1):bends;
+  const draft=fromPoints('arrow',[a,...interior,b.point],g.source.style.color,g.source.style.weight);
+  draft.connector='wire';
+  const anchors={};
+  if(g.source.anchor)anchors.start=g.source.anchor;
+  if(b.anchor)anchors.end=b.anchor;
+  if(Object.keys(anchors).length)draft.anchors=anchors;
+  cancelWire();
+  finishWire(draft);
 }
 function joinAt(wire,cut,junction){
   const pts=vertices(wire);
@@ -252,9 +370,8 @@ function makeDraft(g,p){
   if(g.type==='drag')return {...g.o,x:g.o.x+p.x-g.start.x,y:g.o.y+p.y-g.start.y};
   if(g.type==='resize')return {...g.o,w:Math.max(4,g.o.w+p.x-g.start.x),h:Math.max(4,g.o.h+p.y-g.start.y)};
   if(g.type==='stroke'||g.type==='marker')return {...fromPoints(g.type,g.pts,g.style.color,g.style.weight),...g.style};
-  if(g.type==='arrow'||g.type==='wire'){
+  if(g.type==='arrow'){
     const arrow=fromPoints('arrow',[g.start,p],g.style.color,g.style.weight);
-    if(g.type==='wire')arrow.connector='wire';
     const end=nearestAnchor(visible,p,14/cam.k),anchors={};
     if(g.anchor)anchors.start=g.anchor;
     if(end&&(end.id!==g.anchor?.id||end.side!==g.anchor?.side))anchors.end=end;
@@ -281,13 +398,23 @@ stage.addEventListener('pointerdown',e=>{
   if(active.size>=2)return;
   e.preventDefault();stage.focus({preventScroll:true});stage.setPointerCapture(e.pointerId);
   const s=screen(e),p=worldAt(s);active.set(e.pointerId,s);
-  if(active.size===2){cancel();const pair=touchPair();pinch={...pair,start:worldAt(pair.mid),k:cam.k};return;}
+  if(active.size===2){cancelWire();cancel();const pair=touchPair();pinch={...pair,start:worldAt(pair.mid),k:cam.k};return;}
   const base={pid:e.pointerId,pointer:e.pointerType,start:p,screen:s};
   if(space||presentation||readOnly||(tool==='hand'&&!hardwareEraser)||e.button===1||(penOnly&&touch)){
     gesture={...base,type:'pan',cam:{...cam}};return;
   }
   if(hardwareEraser||tool==='erase'){
+    cancelWire();
     gesture={...base,type:'erase',erased:new Map(),last:p};eraseAt(gesture,p);return;
+  }
+  if(tool==='bendpoint'&&!pendingWire){
+    const target=findBend(p,(touch?13:8)/cam.k);
+    if(!target)return;
+    const pts=vertices(visibleObject(target.o));
+    if(target.insert)pts.splice(target.i,0,target.point);
+    portHints.replaceChildren();
+    gesture={...base,...target,pts,type:'bend',items:[target.o],direct:true};
+    return;
   }
   if(tool==='select'){
     const add=e.shiftKey||e.metaKey||e.ctrlKey||multiple,o=currentSelection();
@@ -312,7 +439,13 @@ stage.addEventListener('pointerdown',e=>{
   }
   if(!callbacks.canDraw()){callbacks.hint('Choose a visible, unlocked drawing layer in Layers.');return;}
   if(tool==='text'||tool==='note'||tool==='symbol'){gesture={...base,type:'place',kind:tool};return;}
-  gesture={...base,type:tool,style:{...brush},pts:[p],anchor:(tool==='arrow'||tool==='wire')?nearestAnchor(visible,p,14/cam.k):null};document.querySelector('#empty-hint').hidden=true;
+  if(tool==='wire'||(tool==='bendpoint'&&pendingWire)){
+    const source=pendingWire||{...wireEndpoint(p),style:{...brush},bends:[]};
+    gesture={...base,type:'wire',source};wireCursor=s;drawWirePreview();
+  }else{
+    gesture={...base,type:tool,style:{...brush},pts:[p],anchor:tool==='arrow'?nearestAnchor(visible,p,14/cam.k):null};
+  }
+  document.querySelector('#empty-hint').hidden=true;
 });
 function eraseAt(g,p){
   const samples=Math.min(256,Math.max(1,Math.ceil(Math.hypot(p.x-g.last.x,p.y-g.last.y)*cam.k/5)));
@@ -350,14 +483,23 @@ function showPorts(p){
 }
 stage.addEventListener('pointerleave',()=>portHints.replaceChildren());
 stage.addEventListener('pointermove',e=>{
-  if(!presentation&&!readOnly&&(tool==='arrow'||tool==='wire'))showPorts(worldAt(screen(e)));
+  const s=screen(e);
+  if(!presentation&&!readOnly){
+    if(tool==='arrow'||tool==='wire'||pendingWire)showPorts(worldAt(s));
+    else if(tool==='bendpoint'&&!gesture){
+      portHints.replaceChildren();
+      const target=findBend(worldAt(s),(e.pointerType==='touch'?13:8)/cam.k);
+      if(target)portHints.append(svg('circle',{cx:target.point.x,cy:target.point.y,r:7/cam.k,fill:'none',stroke:removingBends?'#b45539':'#218368','stroke-width':1.5/cam.k}));
+    }
+  }
+  if((pendingWire&&!gesture)||(gesture?.type==='wire'&&gesture.pid===e.pointerId)){wireCursor=s;drawWirePreview();}
   if(!active.has(e.pointerId))return;
-  const s=screen(e);active.set(e.pointerId,s);
+  active.set(e.pointerId,s);
   if(pinch&&active.size===2){const pair=touchPair();cam.k=clamp(pinch.k*pair.dist/pinch.dist,.04,8);cam.x=pair.mid.x-pinch.start.x*cam.k;cam.y=pair.mid.y-pinch.start.y*cam.k;camera();return;}
   const g=gesture;if(!g||g.pid!==e.pointerId)return;
   if(g.type==='pan'){cam.x=g.cam.x+s.x-g.screen.x;cam.y=g.cam.y+s.y-g.screen.y;camera();return;}
   if(g.type==='erase'){eraseAt(g,worldAt(s));return;}
-  if(g.type==='place')return;
+  if(g.type==='place'||g.type==='wire')return;
   const p=worldAt(s);
   if(g.type==='drag'||g.type==='resize'){movePreview(g,p);return;}
   if(g.type==='toggle'){
@@ -365,7 +507,10 @@ stage.addEventListener('pointermove',e=>{
     g.type=g.canMove?'drag':'marquee';g.o=byId.get(g.target);
   }
   if(g.type==='bend'){
-    const draft=visibleObject(bendDraft(g,p));nodeCache.get(g.o.id)?.node.setAttribute('visibility','hidden');g.hidden=[g.o.id];overlay.replaceChildren(itemNode(draft));return;
+    if(g.direct&&removingBends)return;
+    const draft=visibleObject(bendDraft(g,p));nodeCache.get(g.o.id)?.node.setAttribute('visibility','hidden');g.hidden=[g.o.id];overlay.replaceChildren(itemNode(draft));
+    if(g.direct)overlay.append(bendDot(p));
+    return;
   }
   if(g.type==='marquee'){
     const b=marquee(g,p);overlay.replaceChildren(svg('rect',{x:b.x,y:b.y,width:b.w,height:b.h,fill:'#299871', 'fill-opacity':.09,stroke:'#218368','stroke-width':1.5/cam.k}));return;
@@ -393,6 +538,10 @@ function end(e,abort){
   }
   const g=gesture;if(!g||g.pid!==e.pointerId)return;
   const s=screen(e),p=worldAt(s);
+  if(g.type==='wire'){
+    if(abort)cancelWire();else releaseWire(g,s);
+    return;
+  }
   if(g.type==='erase'&&!abort)eraseAt(g,p);
   cancel();if(abort||g.type==='pan')return;
   if(g.type==='erase'){
@@ -403,7 +552,8 @@ function end(e,abort){
     if(g.kind==='symbol')callbacks.placeSymbol(g.start);else callbacks.text(g.kind,g.start);
     return;
   }
-  const moved=Math.hypot(s.x-g.screen.x,s.y-g.screen.y)>2;
+  const threshold=g.direct&&g.pointer==='touch'?7:2;
+  const moved=Math.hypot(s.x-g.screen.x,s.y-g.screen.y)>threshold;
   if(g.type==='toggle'){selectTarget(g.target,true);return;}
   if(g.type==='marquee'){
     if(!moved)return;
@@ -415,8 +565,13 @@ function end(e,abort){
     selectMany([...ids]);return;
   }
   if(g.type==='bend'){
-    if(moved){
-      const draft=bendDraft(g,p);
+    if(g.direct&&removingBends){
+      if(!moved){
+        g.pts.splice(g.i,1);
+        callbacks.commit([{key:g.o.id,value:editRoute(g.o,g.pts)}],[{key:g.o.id,value:g.o}]);
+      }
+    }else if(moved||(g.direct&&g.insert)){
+      const draft=bendDraft(g,moved?p:g.pts[g.i]);
       if(g.o.connector==='wire'&&(g.i===0||g.i===g.pts.length-1))finishWire(draft,g.o,[g.i===0?'start':'end']);
       else callbacks.commit([{key:g.o.id,value:draft}],[{key:g.o.id,value:g.o}]);
     }
@@ -429,10 +584,10 @@ function end(e,abort){
     callbacks.commit(drafts.map(value=>({key:value.id,value})),g.items.map(value=>({key:value.id,value})));return;
   }
   if((g.type==='stroke'||g.type==='marker')&&g.pts.length<8192)g.pts.push(p);
-  if(!moved && ['rect','ellipse','arrow','wire'].includes(g.type)){p.x=g.start.x+120;p.y=g.start.y+75;}
+  if(!moved && ['rect','ellipse','arrow'].includes(g.type)){p.x=g.start.x+120;p.y=g.start.y+75;}
   const recognized=smart&&g.type==='stroke'&&recognize(g.pts,g.style.color,g.style.weight,cam.k);
   const draft=recognized?{...recognized,...shapeStyles[recognized.kind],...g.style}:makeDraft(g,p);
-  if(g.type==='wire')finishWire(draft);else callbacks.add(draft);
+  callbacks.add(draft);
 }
 stage.addEventListener('pointerup',e=>end(e,false));stage.addEventListener('pointercancel',e=>end(e,true));
 stage.addEventListener('lostpointercapture',e=>end(e,true));

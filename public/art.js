@@ -7,6 +7,7 @@ export function svg(tag, attrs = {}) {
 const paths = {
   symbol:'M3 3h8v8H3zM17 3l5 5-5 5-5-5zM13 18a5 5 0 1 1-10 0 5 5 0 0 1 10 0z',
   wire:'M4 7h7v10h9M4 7a2 2 0 1 0-4 0 2 2 0 0 0 4 0zM23 17a2 2 0 1 0-4 0 2 2 0 0 0 4 0z',
+  bendpoint:'M2 19 9.5 7.5M14.5 7.5 22 17M9.5 3h5v5h-5z',
   rotate:'M5 8a8 8 0 1 1-1 7M5 3v5h5',
   layers:'M2 8l10-5 10 5-10 5zM2 12l10 5 10-5M2 16l10 5 10-5',
   eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',

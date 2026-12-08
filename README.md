@@ -1,6 +1,6 @@
 # Chalkline
 
-**Green Shoe Garage · Whiteboard studio · v1.8.0**
+**Green Shoe Garage · Whiteboard studio · v1.9.0**
 
 Chalkline is a self-hosted, touch-friendly whiteboard for sketching together at a workbench, a classroom display or a meeting table. Start with an empty board, bring in a drawing, mark it up and share it with the people in the room. The Workbench lamp sample is an editable prototype review.
 
@@ -80,7 +80,7 @@ To exercise Docker on an installation with Compose, run `python3 tests/compose_s
 | Shortcut | Action |
 | --- | --- |
 | V / H / P | Select / pan / pen |
-| S / W | Open shape library / draw a wire |
+| S / W / B | Open shape library / draw a wire / edit bendpoints |
 | N / T / R / A / E | Sticky note / text / rectangle / arrow / eraser |
 | F | Fit the whole board |
 | Hold Space and drag | Pan |
@@ -115,14 +115,16 @@ Open **Shape library** in the tool dock or press **S**. Search by name or keywor
 
 Select a symbol to resize, rotate in 90-degree steps, recolor, duplicate, or edit its labels. Double-click a label-bearing shape to edit it. For a UML class, edit the name, attributes and operations separately. The label editor accepts a blank field. Label-free symbols such as an initial state keep their conventional appearance.
 
-Press **W** for a plain wire or choose **Arrow**. Drag from a connection point on one shape to a point on another. On a pointer device, small circles identify the available terminals. Connections follow each terminal when you move, resize or rotate its symbol. Select a line and use **Connector style** for an arrow, wire/association, generalization, realization, dependency, aggregation or composition. Draw an aggregation or composition from the whole to the part to put the diamond at the whole. These are drawing symbols for diagrams and reviews.
+Press **W** for a plain wire. Click or tap the battery terminal, move to the destination, then click or tap again. The dashed preview snaps to terminals. Press **Escape** or choose **Cancel wire** to discard it. You can also drag from one terminal to another. For a directed connection, choose **Arrow** and drag. On a pointer device, small circles identify the available terminals. Connections follow each terminal when you move, resize or rotate its symbol. Select a line and use **Connector style** for an arrow, wire/association, generalization, realization, dependency, aggregation or composition. Draw an aggregation or composition from the whole to the part to put the diamond at the whole. These are drawing symbols for diagrams and reviews.
 
 All 200 palette entries ship with the app for offline use. Some mechanical and UML entries place an editable connector. The v1.7 library and routing features use schema 5, and v1.8 paint settings use schema 6. A board using only earlier features retains its earlier format. Upgrade the host and reload collaborating browsers before sharing the new shapes.
 
 ### Select, route and branch
 
 - Choose **Select** and drag from empty canvas across any part of the objects or wire segments you want. Shift-click, Ctrl-click or Cmd-click toggles one target. On touch, turn on **Select multiple**, then tap each target. Drag a selected member to move the set. The toolbar shows the count and offers Group, Duplicate and Delete.
-- Select a wire, arrow or UML relationship. Drag a hollow midpoint to make a bend. Drag the filled handle to reposition it. Double-click a segment to insert a bend there, or double-click an interior bend to remove it. **Add bendpoint** splits the longest segment. **Remove last bendpoint** also works on touch.
+- Choose **Bendpoint** beside **Wire**, or press **B**. Click or tap a segment on a wire, arrow or UML connector to add a bend. Drag a segment to add and position a bend in one motion, or drag an existing dot to move it. Turn on **Remove bends** and tap the dot you want to delete. Each edit can be undone.
+- To route a new wire around a symbol, press **W**, tap its starting terminal, then choose **Add bends** or press **B**. Tap each corner in order and tap the destination terminal or wire to finish. For a free endpoint choose **Finish at next click**, then tap the canvas. **Cancel wire** or **Escape** discards the entire draft.
+- With **Select**, choose a wire, arrow or UML relationship. Drag a hollow midpoint to make a bend. Drag the filled handle to reposition it. Double-click a segment to insert a bend there, or double-click an interior bend to remove it. **Add bendpoint** splits the longest segment. **Remove last bendpoint** also works on touch.
 - Drag an endpoint to reconnect it to another pin or leave it free. A new wire ending on an existing wire inserts a junction and splits the original wire in one undoable edit. Placing a **Wire junction** directly on a crossing joins the wires there. A crossing on its own stays independent. Select a wire and choose **Show crossing bridges** to mark independent crossings.
 - Choose **Connector labels** to enter endpoint roles, multiplicities, branch conditions, net names or a center caption. Route labels and arrowheads follow edits and appear in SVG, PNG, print and shared views. Placing a **Net label** on a wire opens the attached name editor. Net names are drawing annotations. Pin connections and junctions define the drawn connections.
 - For a header, terminal block or IC, enter one permanent pin ID followed by its display name on each line. Rename, reorder or move a pin between sides while retaining its ID. Deleting a pin detaches its wire at its last visible position. To link relay tags, select the coil and its contacts and choose **Link device tags**.
@@ -227,4 +229,4 @@ The web interface, drawing tools and host are packaged with their source. Mozill
 Product reference: [Vibe Canvas](https://vibe.us/canvas/).
 
 
-The optional browser regression suite exercises mixed symbol/wire selection, bends, branching, shared filtering and touch. With Playwright for Python and Chromium installed, run `python3 tests/browser_editing.py`. Run `python3 tests/browser_paint.py` for pen, fill, shared viewing, mobile editing and export coverage. Set `CHROME_BIN` to use a system Chromium executable.
+The optional browser regression suite exercises mixed symbol/wire selection, bends, branching, shared filtering and touch. With Playwright for Python and Chromium installed, run `python3 tests/browser_editing.py`. Run `python3 tests/browser_paint.py` for pen, fill, shared viewing, mobile editing and export coverage. Run `python3 tests/browser_wiring.py` for two-click and touch wiring, rotated terminals, cancellation, branching and undo. Run `python3 tests/browser_bendpoints.py` for direct bend editing and routing a wire through several corners. Set `CHROME_BIN` to use a system Chromium executable.
