@@ -1,4 +1,5 @@
-import {withPaint} from './paint.js';
+import {brushKind,withPaint} from './paint.js';
+import {InkStroke} from './ink.js';
 import {wireBridges} from './crossings.js';
 import {filteredChart} from './analytics.js';
 import {vertices,routeGeometry,nearestSegment,intersectsBox,splitRoute,dimensionLine,atFraction} from './routes.js';
@@ -9,6 +10,9 @@ import {anchorPoint,groupMembers,indexItems,nearestAnchor,resolved,selectionBox}
 import {recognize} from './recognition.js';
 import {bounds,fromPoints,itemNode,obj,newId} from './model.js';
 const stage=document.querySelector('#stage'),world=document.querySelector('#world'),layer=document.querySelector('#objects'),overlay=document.querySelector('#overlays');
+const inkLayer=svg('g',{id:'ink-feedback','pointer-events':'none','aria-hidden':'true'});
+world.insertBefore(inkLayer,overlay);
+const savingInk=new Map();
 const portHints=svg('g',{'pointer-events':'none','aria-hidden':'true'});
 world.insertBefore(portHints,overlay);
 const wirePreview=svg('g',{id:'wire-preview','pointer-events':'none','aria-hidden':'true'});
@@ -43,7 +47,7 @@ function selectTarget(id,add){
 export function configure(cb){callbacks=cb;}
 export function setStyle(style,shapes){brush=style;shapeStyles=shapes;}
 export function setBoard(b,reset=false){
-  if(reset){cancelWire();if(gesture?.type==='bend')cancel();selected.clear();multiple=false;gesture=null;active.clear();pinch=null;space=false;}
+  if(reset){cancelWire();if(gesture?.type==='bend')cancel();gesture?.ink?.discard();savingInk.clear();inkLayer.replaceChildren();selected.clear();multiple=false;gesture=null;active.clear();pinch=null;space=false;}
   preview=null;data=b;readOnly=b.room?.role==='view';
   byId=indexItems(b.items);
   const visibleRaw=visibleItems(b);
@@ -59,7 +63,7 @@ export function setBoard(b,reset=false){
   const drawing=gesture&&['stroke','marker','place','rect','ellipse','arrow','wire'].includes(gesture.type);
   if(gesture?.type==='bend'&&(readOnly||byId.get(gesture.o.id)?.locked))cancel();
   if(gesture?.items?.some(item=>!editableIds.has(item.id)) ||
-     (drawing && !callbacks.canDraw()) ||
+     (drawing && (readOnly||!callbacks.canDraw()||gesture.ink&&gesture.layerId!==callbacks.drawingLayer())) ||
      (gesture?.type==='erase' && [...gesture.erased.keys()].some(id=>!editableIds.has(id))))cancel();
   for(const id of selected)if(!editableIds.has(id))selected.delete(id);
   const groups=new Set(editableItems.filter(o=>selected.has(o.id)&&o.group).map(o=>o.group));
@@ -91,8 +95,14 @@ function render(){
     prev=entry.node;
   }
   for(const [id,e] of nodeCache)if(!seen.has(id)){e.node.remove();nodeCache.delete(id);}
-  document.querySelector('#empty-hint').hidden=!!data.items.length||readOnly||presentation||!!gesture||!!pendingWire;
+  for(const [id,node] of savingInk){
+    if(byId.has(id)){node.remove();savingInk.delete(id);}
+  }
+  updateEmptyHint();
   decorate();drawWirePreview();
+}
+function updateEmptyHint(){
+  document.querySelector('#empty-hint').hidden=!!data?.items.length||readOnly||presentation||!!gesture||!!pendingWire||savingInk.size>0;
 }
 function decorate(){
   overlay.replaceChildren();if(presentation||readOnly)return;
@@ -303,7 +313,7 @@ export function cancelWire(){
   if(gesture?.type==='wire')gesture=null;
   wirePreview.replaceChildren();
   decorate();
-  if(data)document.querySelector('#empty-hint').hidden=!!data.items.length||readOnly||presentation||!!gesture;
+  if(data)updateEmptyHint();
   callbacks.wireState?.();
   return true;
 }
@@ -375,7 +385,6 @@ function finishWire(draft,previous=null,keys=['start','end']){
 function makeDraft(g,p){
   if(g.type==='drag')return {...g.o,x:g.o.x+p.x-g.start.x,y:g.o.y+p.y-g.start.y};
   if(g.type==='resize')return {...g.o,w:Math.max(4,g.o.w+p.x-g.start.x),h:Math.max(4,g.o.h+p.y-g.start.y)};
-  if(g.type==='stroke'||g.type==='marker')return {...fromPoints(g.type,g.pts,g.style.color,g.style.weight),...g.style};
   if(g.type==='arrow'){
     const arrow=fromPoints('arrow',[g.start,p],g.style.color,g.style.weight);
     const end=nearestAnchor(visible,p,14/cam.k),anchors={};
@@ -387,6 +396,7 @@ function makeDraft(g,p){
   return obj(g.type,Math.min(g.start.x,p.x),Math.min(g.start.y,p.y),Math.max(1,Math.abs(p.x-g.start.x)),Math.max(1,Math.abs(p.y-g.start.y)),g.style);
 }
 function cancel(){
+  gesture?.ink?.discard();
   for(const id of gesture?.hidden||[])nodeCache.get(id)?.node.removeAttribute('visibility');
   if(gesture?.erased)for(const id of gesture.erased.keys())nodeCache.get(id)?.node.removeAttribute("visibility");
   gesture=null;if(data)render();
@@ -399,10 +409,15 @@ stage.addEventListener('pointerdown',e=>{
   if(touch&&(gesture?.pointer==='pen'||performance.now()-lastPen<320||Math.max(e.width,e.height)>52))return;
   if(pen){
     lastPen=performance.now();
-    if(active.size){cancel();active.clear();pinch=null;}
+    if(active.size){
+      if(gesture?.ink&&gesture.pointer==='pen'&&gesture.ink.points.length>1)finishInk(gesture);
+      else cancel();
+      active.clear();pinch=null;
+    }
   }
   if(active.size>=2)return;
-  e.preventDefault();stage.focus({preventScroll:true});stage.setPointerCapture(e.pointerId);
+  e.preventDefault();stage.focus({preventScroll:true});
+  try{stage.setPointerCapture(e.pointerId);}catch(err){if(err.name!=='NotFoundError')throw err;}
   const s=screen(e),p=worldAt(s);active.set(e.pointerId,s);
   if(active.size===2){cancelWire();cancel();const pair=touchPair();pinch={...pair,start:worldAt(pair.mid),k:cam.k};return;}
   const base={pid:e.pointerId,pointer:e.pointerType,start:p,screen:s};
@@ -445,7 +460,10 @@ stage.addEventListener('pointerdown',e=>{
   }
   if(!callbacks.canDraw()){callbacks.hint('Choose a visible, unlocked drawing layer in Layers.');return;}
   if(tool==='text'||tool==='note'||tool==='symbol'){gesture={...base,type:'place',kind:tool};return;}
-  if(tool==='wire'||(tool==='bendpoint'&&pendingWire)){
+  if(brushKind(tool)){
+    const style={...brush};
+    gesture={...base,type:tool,style,layerId:callbacks.drawingLayer(),ink:new InkStroke(inkLayer,tool,p,style)};
+  }else if(tool==='wire'||(tool==='bendpoint'&&pendingWire)){
     const source=pendingWire||{...wireEndpoint(p),style:{...brush},bends:[]};
     gesture={...base,type:'wire',source};wireCursor=s;drawWirePreview();
   }else{
@@ -521,18 +539,40 @@ stage.addEventListener('pointermove',e=>{
   if(g.type==='marquee'){
     const b=marquee(g,p);overlay.replaceChildren(svg('rect',{x:b.x,y:b.y,width:b.w,height:b.h,fill:'#299871', 'fill-opacity':.09,stroke:'#218368','stroke-width':1.5/cam.k}));return;
   }
-  if(g.type==='stroke'||g.type==='marker'){
-    const samples=e.getCoalescedEvents?.()||[];
-    for(const event of samples.length?samples:[e]){
-      const sample=worldAt(screen(event)),last=g.pts.at(-1);
-      if(Math.hypot(sample.x-last.x,sample.y-last.y)>.9/cam.k){
-        if(g.pts.length>=8190)g.pts=g.pts.filter((_,i)=>i%2===0);g.pts.push(sample);
-      }
-    }
+  if(g.ink){
+    sampleInk(g,e,p);
+    g.ink.schedule();
+    return;
   }
   const draft=makeDraft(g,p);overlay.replaceChildren(itemNode(draft));
   if(draft.anchors)for(const link of Object.values(draft.anchors)){const target=byId.get(link.id);if(!target)continue;const a=anchorPoint(target,link.side);if(!a)continue;overlay.append(svg('circle',{cx:a.x,cy:a.y,r:5/cam.k,fill:'#fff',stroke:'#218368','stroke-width':2/cam.k}));}
 });
+function sampleInk(g,e,p,ending=false){
+  const tolerance=.35/cam.k;
+  for(const sample of e.getCoalescedEvents?.()||[]){
+    g.ink.sample({x:p.x+(sample.clientX-e.clientX)/cam.k,y:p.y+(sample.clientY-e.clientY)/cam.k},tolerance);
+  }
+  g.ink.sample(p,ending?0:tolerance);
+}
+function finishInk(g){
+  gesture=null;
+  const pts=g.ink.points;
+  const recognized=smart&&g.type==='stroke'&&recognize(pts,g.style.color,g.style.weight,cam.k);
+  const item=recognized?{...recognized,...shapeStyles[recognized.kind],...g.style}:
+    {...fromPoints(g.type,pts,g.style.color,g.style.weight),...g.style};
+  item.layerId=g.layerId;
+  let feedback=g.ink.line;
+  if(recognized){
+    g.ink.stopFrame();
+    feedback=itemNode(item);g.ink.line.replaceWith(feedback);
+  }else g.ink.flush();
+  savingInk.set(item.id,feedback);
+  // A successful render retires the preview atomically. Failed saves and board
+  // changes must also retire it instead of showing ink that wasn't stored.
+  callbacks.add(item).finally(()=>{
+    feedback.remove();savingInk.delete(item.id);updateEmptyHint();
+  });
+}
 function end(e,abort){
   if(!active.has(e.pointerId))return;active.delete(e.pointerId);
   if(e.pointerType==='pen')lastPen=performance.now();
@@ -544,6 +584,11 @@ function end(e,abort){
   }
   const g=gesture;if(!g||g.pid!==e.pointerId)return;
   const s=screen(e),p=worldAt(s);
+  if(g.ink){
+    if(!abort)sampleInk(g,e,p,true);
+    if(abort&&(g.pointer==='touch'||g.ink.points.length===1)){cancel();return;}
+    finishInk(g);return;
+  }
   if(g.type==='wire'){
     if(abort)cancelWire();else releaseWire(g,s);
     return;
@@ -589,13 +634,10 @@ function end(e,abort){
     if(drafts.length===1&&g.type==='drag'&&drafts[0].points?.length===2&&drafts[0].anchors?.start&&drafts[0].anchors?.end){callbacks.hint?.('Move a connected object, or detach the arrow to move it freely.');return;}
     callbacks.commit(drafts.map(value=>({key:value.id,value})),g.items.map(value=>({key:value.id,value})));return;
   }
-  if((g.type==='stroke'||g.type==='marker')&&g.pts.length<8192)g.pts.push(p);
   if(!moved && ['rect','ellipse','arrow'].includes(g.type)){p.x=g.start.x+120;p.y=g.start.y+75;}
-  const recognized=smart&&g.type==='stroke'&&recognize(g.pts,g.style.color,g.style.weight,cam.k);
-  const draft=recognized?{...recognized,...shapeStyles[recognized.kind],...g.style}:makeDraft(g,p);
-  callbacks.add(draft);
+  callbacks.add(makeDraft(g,p));
 }
-stage.addEventListener('pointerup',e=>end(e,false));stage.addEventListener('pointercancel',e=>end(e,true));
+window.addEventListener('pointerup',e=>end(e,false));window.addEventListener('pointercancel',e=>end(e,true));
 stage.addEventListener('lostpointercapture',e=>end(e,true));
 stage.addEventListener('dblclick',e=>{if(readOnly||presentation||tool!=='select'||(penOnly&&e.sourceCapabilities?.firesTouchEvents))return;const o=hit(worldAt(screen(e)));if(o&&!o.locked){if(o.kind==='arrow'){
   const p=worldAt(screen(e)),pts=vertices(visibleObject(o)),idx=pts.findIndex((v,i)=>i>0&&i<pts.length-1&&Math.hypot(v.x-p.x,v.y-p.y)<=7/cam.k);

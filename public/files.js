@@ -28,7 +28,7 @@ export async function output(b,type){
     document.querySelector('#print-sheet')?.remove();
     const sheet=document.createElement('article');sheet.id='print-sheet';
     const head=document.createElement('header'),title=document.createElement('h1'),info=document.createElement('p');
-    title.textContent=b.title;info.textContent='Chalkline v1.10.0 · '+new Date().toLocaleDateString()+' · '+visibleItems(b).length+' visible objects';
+    title.textContent=b.title;info.textContent='Chalkline v1.10.1 · '+new Date().toLocaleDateString()+' · '+visibleItems(b).length+' visible objects';
     head.append(title,info);sheet.append(head,pic);document.body.append(sheet);
     window.print();return;
   }

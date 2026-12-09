@@ -1,5 +1,5 @@
 import {paintControls,targetPaint} from './paint-controls.js';
-import {supportsFill,withPaint,validatePaint} from './paint.js';
+import {brushKind,supportsFill,withPaint,validatePaint} from './paint.js';
 import {selectedValues} from './analytics.js';
 import {definition,loadSymbols,rotateSymbol} from './symbols.js';
 import {editChart} from './chart-editor.js';
@@ -207,10 +207,11 @@ function setTool(t){
 let contextKey='';
 function context(o=V.currentSelection()){
   const items=V.selection();
-  const key=JSON.stringify([current?.id,readonly(),mode,tool,pendingSymbol?.id,colors[tool],defaults[tool],smart,V.multipleMode(),V.wirePending(),V.removeBendMode(),!!posting,items]);
+  const busy=!!posting&&(items.length>0||!brushKind(tool));
+  const key=JSON.stringify([current?.id,readonly(),mode,tool,pendingSymbol?.id,colors[tool],defaults[tool],smart,V.multipleMode(),V.wirePending(),V.removeBendMode(),busy,items]);
   if(key===contextKey)return;
   contextKey=key;buildContext(o,items);
-  if(posting)for(const control of $('#context').querySelectorAll('button,select,input'))control.disabled=true;
+  if(busy)for(const control of $('#context').querySelectorAll('button,select,input'))control.disabled=true;
 }
 function addPaintControls(box,items,toolTarget){
   const targets=items.length?items:[toolTarget];
@@ -366,9 +367,10 @@ async function commit(changes,expected,record=true){
     const b=await S.edit(id,changes,expected);if(current?.id!==id)return;
     if(record){undoStack.push({before,after:changes});if(undoStack.length>80)undoStack.shift();redoStack=[];}
     if(!b.room)networkError='';
-    setCurrent(b);context();tick();return b;
+    if(current!==b)setCurrent(b);else toolbar();
+    context();tick();return b;
   }catch(e){if(current?.id===id){networkError=e.message;showError(e.message);}throw e;}
-  finally{posting=Math.max(0,posting-1);if(!posting&&current?.id===id)context();updateStatus();}
+  finally{if(current?.id===id){posting=Math.max(0,posting-1);if(!posting)context();updateStatus();}}
 }
 async function historyStep(redo){
   const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;const step=from.at(-1);if(!step)return;
@@ -379,7 +381,7 @@ async function historyStep(redo){
 const mutations=items=>items.map(value=>({key:value.id,value}));
 function addObject(item){
   if(!activeWritable())throw Error('Choose a visible, unlocked drawing layer in Layers.');
-  return commit([{key:item.id,value:{...item,layerId:activeLayer}}]);
+  return commit([{key:item.id,value:{...item,layerId:item.layerId??activeLayer}}]);
 }
 async function duplicateSelection(items){
   const result=copies(current.items,items,newId);await commit(mutations(result));V.selectMany(result.map(o=>o.id));
@@ -465,7 +467,7 @@ V.configure({
   addConnected:(item,extras,old,previous)=>run(()=>commit(mutations([...extras,previous?item:{...item,layerId:activeLayer}]),[...mutations(old),...extras.filter(e=>!old.some(o=>o.id===e.id)).map(e=>({key:e.id,value:null})),{key:item.id,value:previous||null}])),
   add:item=>run(()=>addObject(item)),
   commit:(changes,expected)=>run(()=>commit(changes,expected)),
-  canDraw:activeWritable,text:textDialog,select:context,wireState:context,hint:toast
+  canDraw:activeWritable,drawingLayer:()=>activeLayer,text:textDialog,select:context,wireState:context,hint:toast
 });
 function layerPanel(){
   const panel=dialog('Layers');
@@ -554,7 +556,7 @@ function removeBoard(){
 }
 function help(){
   const c=dialog('Using Chalkline');plain(c,'Create a blank board or open a template. Boards save automatically in this browser. Share publishes a board to your Chalkline host.');
-  const ul=el('ul','help-list');for(const s of ['Choose Pen to set thickness and ink opacity. Select existing strokes to adjust them together.','Choose a shape’s line color, fill color and fill opacity in its toolbar. Choose No fill for an outline.','Toggle Smart shapes beside the pen width to straighten lines and tidy rectangles and ellipses.','Select an object to move it. Drag its lower-right handle to resize. Double-click text to edit it.','Shift-, Ctrl- or Cmd-click to toggle objects. On touch, turn on Select multiple and tap. Drag empty space across symbols and wires to box-select. Group or lock the selection from its toolbar.','Press S for the shape library. Pick a shape, then tap the canvas. Press W, click or tap the first terminal, then the destination. Escape or Cancel wire clears the preview. You can also drag between terminals.','Open Layers to protect a reference drawing, add a markup layer, and toggle a layer during review.','Press B for Bendpoint. Tap a segment to insert a bend or drag a dot to move it. During wiring choose Add bends, tap the corners, then tap the destination terminal. Drag a solid bend to move it. Double-click a bend to remove it. Release a new wire on an existing wire to form a junction.','Use Arrow between the sides of two objects to attach it. Its ends follow when either object moves.','Shift+F opens full-screen editing. Tools opens the drawing palette and dot grid. Board opens board actions. Tap the same tab to tuck its controls away.','Pinch to zoom. Use Pan or hold Space and drag. F fits the whole board.','V selects, P draws, N places a note and T places text. Arrow keys nudge a selection. Delete removes it.','Undo with Ctrl/Cmd+Z. Redo with Ctrl/Cmd+Shift+Z. Escape leaves presentation.','Use Board actions to export a backup, PNG or SVG. Browse objects gives keyboard access to each object.'])ul.append(el('li','',s));c.append(ul,el('p','dialog-text','Chalkline v1.10.0 · Green Shoe Garage'));
+  const ul=el('ul','help-list');for(const s of ['Choose Pen to set thickness and ink opacity. Select existing strokes to adjust them together.','Choose a shape’s line color, fill color and fill opacity in its toolbar. Choose No fill for an outline.','Toggle Smart shapes beside the pen width to straighten lines and tidy rectangles and ellipses.','Select an object to move it. Drag its lower-right handle to resize. Double-click text to edit it.','Shift-, Ctrl- or Cmd-click to toggle objects. On touch, turn on Select multiple and tap. Drag empty space across symbols and wires to box-select. Group or lock the selection from its toolbar.','Press S for the shape library. Pick a shape, then tap the canvas. Press W, click or tap the first terminal, then the destination. Escape or Cancel wire clears the preview. You can also drag between terminals.','Open Layers to protect a reference drawing, add a markup layer, and toggle a layer during review.','Press B for Bendpoint. Tap a segment to insert a bend or drag a dot to move it. During wiring choose Add bends, tap the corners, then tap the destination terminal. Drag a solid bend to move it. Double-click a bend to remove it. Release a new wire on an existing wire to form a junction.','Use Arrow between the sides of two objects to attach it. Its ends follow when either object moves.','Shift+F opens full-screen editing. Tools opens the drawing palette and dot grid. Board opens board actions. Tap the same tab to tuck its controls away.','Pinch to zoom. Use Pan or hold Space and drag. F fits the whole board.','V selects, P draws, N places a note and T places text. Arrow keys nudge a selection. Delete removes it.','Undo with Ctrl/Cmd+Z. Redo with Ctrl/Cmd+Shift+Z. Escape leaves presentation.','Use Board actions to export a backup, PNG or SVG. Browse objects gives keyboard access to each object.'])ul.append(el('li','',s));c.append(ul,el('p','dialog-text','Chalkline v1.10.1 · Green Shoe Garage'));
 }
 function shareLinks(c,info){
   const r=current.room;plain(c,'Anyone with a link receives its listed access. Keep edit links with your collaborators.');

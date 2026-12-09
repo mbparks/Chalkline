@@ -341,7 +341,7 @@ class Handler(BaseHTTPRequestHandler):
             parsed = urlsplit(self.path)
             path = parsed.path
             if method == "GET" and path == "/api/status":
-                return self.respond(200, {"version": "1.10.0", "keyRequired": bool(os.getenv("CREATE_KEY")), "publicUrl": configured_url(), "inviteBases": invite_bases(self.server, self.client_address[0])})
+                return self.respond(200, {"version": "1.10.1", "keyRequired": bool(os.getenv("CREATE_KEY")), "publicUrl": configured_url(), "inviteBases": invite_bases(self.server, self.client_address[0])})
             if method == "GET" and not path.startswith("/api/"):
                 target = (PUBLIC / (path.lstrip("/") or "index.html")).resolve()
                 if not target.is_relative_to(PUBLIC) or not target.is_file():
@@ -422,6 +422,6 @@ if __name__ == "__main__":
     host = os.environ.get("HOST", "127.0.0.1")
     port = int(os.environ.get("PORT", "8765"))
     with ThreadingHTTPServer((host, port), Handler) as server:
-        print(f"Chalkline v1.10.0 on http://{host}:{server.server_port}", flush=True)
+        print(f"Chalkline v1.10.1 on http://{host}:{server.server_port}", flush=True)
         server.serve_forever()
 

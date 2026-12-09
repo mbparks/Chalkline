@@ -1,6 +1,6 @@
 # Chalkline
 
-**Green Shoe Garage · Whiteboard studio · v1.10.0**
+**Green Shoe Garage · Whiteboard studio · v1.10.1**
 
 Chalkline is a self-hosted, touch-friendly whiteboard for sketching together at a workbench, a classroom display or a meeting table. Start with an empty board, bring in a drawing, mark it up and share it with the people in the room. The Workbench lamp sample is an editable prototype review.
 
@@ -238,4 +238,4 @@ The web interface, drawing tools and host are packaged with their source. Mozill
 Product reference: [Vibe Canvas](https://vibe.us/canvas/).
 
 
-The optional browser regression suite exercises mixed symbol/wire selection, bends, branching, shared filtering and touch. With Playwright for Python and Chromium installed, run `python3 tests/browser_editing.py`. Run `python3 tests/browser_paint.py` for pen, fill, shared viewing, mobile editing and export coverage. Run `python3 tests/browser_wiring.py` for two-click and touch wiring, rotated terminals, cancellation, branching and undo. Run `python3 tests/browser_bendpoints.py` for direct bend editing and routing a wire through several corners. Run `python3 tests/browser_fullscreen.py` for the full-screen editor, its collapsible controls and touch layout. Set `CHROME_BIN` to use a system Chromium executable.
+The optional browser regression suite exercises mixed symbol/wire selection, bends, branching, shared filtering and touch. With Playwright for Python and Chromium installed, run `python3 tests/browser_editing.py`. Run `python3 tests/browser_paint.py` for pen, fill, shared viewing, mobile editing and export coverage. Run `python3 tests/browser_wiring.py` for two-click and touch wiring, rotated terminals, cancellation, branching and undo. Run `python3 tests/browser_bendpoints.py` for direct bend editing and routing a wire through several corners. Run `python3 tests/browser_fullscreen.py` for the full-screen editor, its collapsible controls and touch layout. Run `python3 tests/browser_ink.py` for rapid pen strokes and overlapping saves. Set `CHROME_BIN` to use a system Chromium executable.
